@@ -1,0 +1,112 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Repository download
+        uses: actions/checkout@v4
+
+      - name: ZIP ho to kholo
+        run: |
+          shopt -s nullglob
+          zips=(JunaidAI*.zip)
+          if [ ${#zips[@]} -gt 1 ]; then
+            echo "::error::Ek se zyada ZIP hain. Sirf sabse nayi ZIP rakhiye."
+            exit 1
+          fi
+          if [ ${#zips[@]} -eq 1 ]; then
+            unzip -o -q "${zips[0]}"
+            echo "ZIP khul gayi: ${zips[0]}"
+          else
+            echo "ZIP nahi hai, repository ki files use hongi."
+          fi
+
+      - name: App icon banao
+        run: |
+          mkdir -p app/src/main/res/drawable app/src/main/res/mipmap-anydpi-v26
+          cat > app/src/main/res/drawable/ic_fg.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:strokeColor="#39FF14" android:strokeWidth="1.5" android:fillColor="#00000000"
+                  android:pathData="M54,30a24,24 0,1 1,-0.1 0z M54,30V22H64 M54,78V86H44 M30,54H22V44 M78,54H86V64" />
+              <path android:fillColor="#39FF14"
+                  android:pathData="M64,19.5a2.5,2.5 0,1 1,-0.1 0z M44,83.5a2.5,2.5 0,1 1,-0.1 0z M22,41.5a2.5,2.5 0,1 1,-0.1 0z M86,61.5a2.5,2.5 0,1 1,-0.1 0z" />
+              <path android:fillColor="#1F7A10" android:pathData="M54,36a18,18 0,1 1,-0.1 0z" />
+              <path android:fillColor="#39FF14" android:pathData="M54,41a13,13 0,1 1,-0.1 0z" />
+              <path android:fillColor="#E8FFE3" android:pathData="M54,48a6,6 0,1 1,-0.1 0z" />
+          </vector>
+          XML
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@android:color/black" />
+              <foreground android:drawable="@drawable/ic_fg" />
+          </adaptive-icon>
+          XML
+          rm -f app/src/main/res/drawable/icon.xml
+
+      - name: Zaroori files check karo
+        run: |
+          missing=0
+          java=app/src/main/java/com/junaid/ai/voice
+          for f in settings.gradle build.gradle gradle.properties \
+                   app/build.gradle app/junaid.keystore \
+                   app/src/main/AndroidManifest.xml \
+                   app/src/main/res/xml/access.xml \
+                   app/src/main/res/values/strings.xml \
+                   $java/MainActivity.java $java/Gemini.java $java/Actions.java \
+                   $java/OrbView.java $java/AutoService.java \
+                   $java/NotifyService.java $java/GoogleHub.java; do
+            if [ ! -f "$f" ]; then
+              echo "::error::File nahi mili: $f"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: APK build karo
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Error dikhao
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            grep -E "error:|What went wrong|FAILED" -A4 build.log | head -60
+          fi
+
+      - name: Error log save karo
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: APK taiyar
+        uses: actions/upload-artifact@v4
+        with:
+          name: JunaidAI-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          
